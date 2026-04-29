@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Content Calendar</title>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f6fa;
+      color: #1a1a2e;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ── Header ──────────────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+      gap: 12px;
+    }
+    .header h1 { font-size: 1.5rem; font-weight: 700; color: #1a1a2e; flex-shrink: 0; }
+
+    .nav-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+    .month-label {
+      font-size: 1rem;
+      font-weight: 600;
+      min-width: 210px;
+      text-align: center;
+      color: #1a1a2e;
+      cursor: pointer;
+      padding: 5px 10px;
+      border-radius: 8px;
+      transition: background 0.13s;
+    }
+    .month-label:hover { background: #f1f3f5; }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: background 0.15s, transform 0.1s;
+    }
+    button:active { transform: scale(0.96); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+    .btn-nav {
+      width: 36px; height: 36px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      color: #4a5568;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem;
+    }
+    .btn-nav:hover { background: #edf2f7; }
+
+    .btn-today { padding: 8px 16px; background: #6c63ff; color: #fff; height: 36px; }
+    .btn-today:hover { background: #5a52d5; }
+
+    /* ── View toggle ─────────────────────────────────── */
+    .view-toggle {
+      display: flex;
+      background: #f1f3f5;
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .btn-view {
+      padding: 0 14px;
+      height: 30px;
+      background: transparent;
+      color: #718096;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border-radius: 6px;
+      transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+    }
+    .btn-view.active {
+      background: #fff;
+      color: #1a1a2e;
+      box-shadow: 0 1px 3px rgba(0,0,0,.1);
+    }
+    .nav-sep {
+      width: 1px; height: 24px;
+      background: #e2e8f0;
+      align-self: center;
+    }
+
+    /* ── Legend ──────────────────────────────────────── */
+    .legend { display: flex; gap: 16px; margin-bottom: 16px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #4a5568; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+    /* ── Calendar shell ──────────────────────────────── */
+    .calendar {
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 1px 8px rgba(0,0,0,.07);
+      overflow: hidden;
+    }
+
+    /* ── Shared weekday header row ───────────────────── */
+    .weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .weekday {
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #718096;
+    }
+
+    /* ── MONTH VIEW ──────────────────────────────────── */
+    .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+
+    .day-cell {
+      min-height: 120px;
+      padding: 8px;
+      border-right: 1px solid #e2e8f0;
+      border-bottom: 1px solid #e2e8f0;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .day-cell:nth-child(7n) { border-right: none; }
+    .day-cell.outside-month { background: #f8fafc; cursor: default; }
+    .day-cell:hover:not(.outside-month) { background: #f7f5ff; }
+    .day-cell.today .day-number { background: #6c63ff; color: #fff; border-radius: 50%; }
+
+    .day-number {
+      font-size: 0.8rem; font-weight: 600; color: #2d3748;
+      margin-bottom: 6px;
+      width: 26px; height: 26px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .day-cell.outside-month .day-number { color: #cbd5e0; }
+
+    /* ── Item badges (month view) ────────────────────── */
+    .item-list { display: flex; flex-direction: column; gap: 3px; }
+    .item-badge {
+      display: flex; align-items: center; gap: 5px;
+      padding: 3px 6px; border-radius: 5px;
+      font-size: 0.7rem; font-weight: 500;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: default;
+    }
+    .item-badge span.dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .item-badge span.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .badge-instagram { background: #fce4ec; color: #c2185b; }
+    .badge-instagram .dot { background: #e91e8c; }
+    .badge-youtube   { background: #ffebee; color: #c62828; }
+    .badge-youtube   .dot { background: #e53935; }
+    .badge-draft     { background: #f1f3f5; color: #6b7280; }
+    .badge-draft     .dot { background: #9ca3af; }
+
+    .more-label {
+      font-size: 0.68rem; color: #6c63ff; font-weight: 600;
+      padding: 2px 6px; cursor: pointer;
+    }
+    .more-label:hover { text-decoration: underline; }
+
+    .drive-badge {
+      display: inline-block;
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #34a853; margin-left: 2px; vertical-align: middle;
+      flex-shrink: 0;
+    }
+
+    /* ── Scheduled badge colour ───────────────────────── */
+    .badge-scheduled { background: #eff6ff; color: #1d4ed8; }
+    .badge-scheduled .dot { background: #3b82f6; }
+
+    /* ── Hover tooltip ───────────────────────────────── */
+    .cal-tooltip {
+      position: fixed;
+      z-index: 300;
+      background: #1a1a2e;
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      pointer-events: none;
+      max-width: 220px;
+      line-height: 1.45;
+      box-shadow: 0 4px 16px rgba(0,0,0,.22);
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.14s, transform 0.14s;
+    }
+    .cal-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .cal-tooltip strong { display: block; font-weight: 600; font-size: 0.8rem; }
+    .cal-tooltip em     { display: block; font-style: normal; font-size: 0.72rem; color: #94a3b8; margin-top: 3px; }
+
+    /* ── Bottom legend card ──────────────────────────── */
+    .legend-footer {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      padding: 12px 20px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06);
+      border: 1px solid #e2e8f0;
+    }
+    .lf-label {
+      font-size: 0.7rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.06em;
+      color: #9ca3af;
+      flex-shrink: 0;
+    }
+    .lf-items { display: flex; gap: 20px; flex-wrap: wrap; }
+    .lf-item  {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 0.82rem; font-weight: 500; color: #4a5568;
+    }
+    .lf-swatch {
+      width: 14px; height: 14px;
+      border-radius: 3px; flex-shrink: 0;
+      border-left: 3px solid transparent;
+    }
+    .lf-instagram { background: #fce4ec; border-left-color: #e91e8c; }
+    .lf-youtube   { background: #ffebee; border-left-color: #e53935; }
+    .lf-draft     { background: #f1f3f5; border-left-color: #9ca3af; }
+    .lf-scheduled { background: #eff6ff; border-left-color: #3b82f6; }
+
+    /* ── WEEK VIEW ───────────────────────────────────── */
+    .week-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+    }
+    .week-col {
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+    .week-col:last-child { border-right: none; }
+    .week-col:hover { background: #fafbff; }
+
+    .week-col-header {
+      padding: 10px 8px;
+      text-align: center;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
+    }
+    .wch-name {
+      font-size: 0.7rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: #718096;
+    }
+    .wch-date {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      margin: 4px auto 0;
+      font-size: 0.88rem; font-weight: 600;
+      color: #2d3748;
+    }
+    .wch-date.is-today { background: #6c63ff; color: #fff; }
+
+    .week-col-body {
+      flex: 1;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 260px;
+    }
+
+    /* Week post card */
+    .wpc {
+      border-radius: 8px;
+      padding: 9px 10px;
+      border-left: 3px solid transparent;
+      cursor: default;
+    }
+    .wpc:hover { filter: brightness(0.97); }
+    .wpc-instagram { background: #fce4ec; border-left-color: #e91e8c; }
+    .wpc-youtube   { background: #ffebee; border-left-color: #e53935; }
+    .wpc-draft     { background: #f1f3f5; border-left-color: #9ca3af; }
+
+    .wpc-top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 4px; margin-bottom: 6px;
+    }
+    .wpc-badge {
+      font-size: 0.62rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 2px 5px; border-radius: 4px;
+    }
+    .wpc-instagram .wpc-badge { color: #c2185b; background: rgba(233,30,140,.14); }
+    .wpc-youtube   .wpc-badge { color: #c62828; background: rgba(229,57,53,.14); }
+    .wpc-draft     .wpc-badge { color: #6b7280; background: rgba(156,163,175,.18); }
+
+    .wpc-time { font-size: 0.68rem; color: #718096; font-weight: 600; flex-shrink: 0; }
+
+    .wpc-thumb {
+      width: 100%; aspect-ratio: 16/9;
+      object-fit: cover; border-radius: 5px;
+      background: #e2e8f0;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .wpc-title {
+      font-size: 0.78rem; font-weight: 600;
+      color: #1a1a2e; line-height: 1.35;
+    }
+    .wpc-desc {
+      font-size: 0.7rem; color: #4a5568;
+      line-height: 1.4; margin-top: 4px;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* ── Modal backdrop ──────────────────────────────── */
+    .modal-backdrop {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(15,15,35,0.45);
+      z-index: 100;
+      align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 8px 40px rgba(0,0,0,.18);
+      width: 100%; max-width: 480px;
+      overflow: hidden;
+      animation: modalIn 0.18s ease;
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 24px 0;
+    }
+    .modal-header h2 { font-size: 1.05rem; font-weight: 700; color: #1a1a2e; }
+    .btn-close {
+      width: 30px; height: 30px; border-radius: 50%;
+      background: #f1f3f5; color: #4a5568; font-size: 1rem;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .btn-close:hover { background: #e2e8f0; }
+
+    .modal-body {
+      padding: 20px 24px;
+      display: flex; flex-direction: column; gap: 14px;
+      max-height: calc(90vh - 130px);
+      overflow-y: auto;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label {
+      font-size: 0.78rem; font-weight: 600;
+      color: #4a5568;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .label-optional { font-weight: 400; color: #9ca3af; text-transform: none; letter-spacing: 0; font-size: 0.72rem; }
+    .label-req { color: #e53935; }
+
+    .field input, .field textarea {
+      padding: 9px 11px;
+      border: 1.5px solid #e2e8f0; border-radius: 8px;
+      font-size: 0.875rem; font-family: inherit;
+      color: #1a1a2e; background: #fff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+      outline: none;
+    }
+    .field input:focus, .field textarea:focus {
+      border-color: #6c63ff;
+      box-shadow: 0 0 0 3px rgba(108,99,255,.12);
+    }
+    .field textarea { resize: vertical; min-height: 72px; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    .platform-group { display: flex; gap: 8px; }
+    .platform-pill {
+      flex: 1; padding: 9px 8px;
+      border-radius: 8px; border: 1.5px solid #e2e8f0;
+      background: #fff;
+      font-size: 0.8rem; font-weight: 600; color: #718096;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .platform-pill input[type="radio"] { display: none; }
+    .platform-pill:has(input:checked).pill-instagram { background: #fce4ec; border-color: #e91e8c; color: #c2185b; }
+    .platform-pill:has(input:checked).pill-youtube   { background: #ffebee; border-color: #e53935; color: #c62828; }
+    .platform-pill:hover { border-color: #a0aec0; }
+    .pill-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .pill-instagram .pill-dot { background: #e91e8c; }
+    .pill-youtube   .pill-dot { background: #e53935; }
+
+    /* Drive zone */
+    .drive-zone {
+      border: 1.5px dashed #d1d5db; border-radius: 10px;
+      overflow: hidden; transition: border-color 0.15s;
+    }
+    .drive-zone:hover { border-color: #6c63ff; }
+    .drive-empty {
+      display: flex; flex-direction: column; align-items: center;
+      gap: 8px; padding: 18px 16px;
+    }
+    .drive-empty p { font-size: 0.8rem; color: #9ca3af; }
+    .btn-browse {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 16px;
+      background: #fff; border: 1.5px solid #e2e8f0; border-radius: 8px;
+      font-size: 0.8rem; font-weight: 600; color: #4a5568;
+    }
+    .btn-browse:hover { background: #f7f5ff; border-color: #6c63ff; color: #6c63ff; }
+    .drive-preview {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px; background: #f8fafc;
+    }
+    .drive-thumb {
+      width: 80px; height: 52px;
+      object-fit: cover; border-radius: 6px;
+      background: #e2e8f0; flex-shrink: 0;
+      border: 1px solid #e2e8f0;
+    }
+    .drive-thumb-placeholder {
+      width: 80px; height: 52px;
+      background: #e2e8f0; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.4rem; flex-shrink: 0;
+    }
+    .drive-file-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .drive-file-name {
+      font-size: 0.82rem; font-weight: 600; color: #2d3748;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .drive-file-id { font-size: 0.7rem; color: #9ca3af; font-family: monospace; }
+    .btn-link {
+      background: none; border: none; padding: 0;
+      color: #6c63ff; font-size: 0.75rem; font-weight: 600;
+      cursor: pointer; text-align: left; width: fit-content;
+    }
+    .btn-link:hover { text-decoration: underline; }
+
+    .modal-footer {
+      padding: 4px 24px 20px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .save-status { flex: 1; font-size: 0.78rem; }
+    .save-status.error   { color: #e53935; }
+    .save-status.success { color: #16a34a; }
+    .btn-cancel { padding: 9px 18px; background: #f1f3f5; color: #4a5568; height: 38px; }
+    .btn-cancel:hover { background: #e2e8f0; }
+    .btn-save   { padding: 9px 22px; background: #6c63ff; color: #fff; height: 38px; }
+    .btn-save:hover { background: #5a52d5; }
+
+    /* Drive browser view */
+    .view-browser {
+      display: flex; flex-direction: column;
+      height: 500px; max-height: 88vh;
+    }
+    .browser-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid #e2e8f0; flex-shrink: 0; gap: 8px;
+    }
+    .browser-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .breadcrumb { display: flex; align-items: center; gap: 2px; font-size: 0.82rem; overflow: hidden; }
+    .crumb {
+      background: none; border: none; padding: 3px 5px;
+      font-size: 0.82rem; font-weight: 600; color: #6c63ff;
+      border-radius: 4px; cursor: pointer;
+      white-space: nowrap; max-width: 130px;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .crumb:hover { background: #f1f3f5; }
+    .crumb.active { color: #2d3748; cursor: default; pointer-events: none; }
+    .crumb-sep { color: #9ca3af; font-size: 0.9rem; padding: 0 1px; flex-shrink: 0; }
+    .browser-body { flex: 1; overflow-y: auto; }
+    .browser-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 20px; cursor: pointer; transition: background 0.1s; user-select: none;
+    }
+    .browser-item:hover { background: #f7f5ff; }
+    .browser-item + .browser-item { border-top: 1px solid #f1f3f5; }
+    .bi-thumb { width: 52px; height: 34px; object-fit: cover; border-radius: 5px; background: #e2e8f0; flex-shrink: 0; }
+    .bi-icon  { font-size: 1.15rem; flex-shrink: 0; width: 52px; text-align: center; }
+    .bi-name  { flex: 1; font-size: 0.84rem; color: #2d3748; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bi-meta  { font-size: 0.72rem; color: #9ca3af; flex-shrink: 0; }
+    .bi-chevron { color: #9ca3af; font-size: 1.1rem; flex-shrink: 0; }
+    .bi-select {
+      font-size: 0.72rem; font-weight: 700; color: #6c63ff;
+      background: #ede9ff; border-radius: 5px;
+      padding: 3px 8px; flex-shrink: 0;
+      opacity: 0; transition: opacity 0.1s;
+    }
+    .browser-item:hover .bi-select { opacity: 1; }
+    .browser-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; min-height: 180px;
+      gap: 10px; color: #9ca3af; font-size: 0.875rem; padding: 24px;
+    }
+    .browser-state.error-state { color: #e53935; }
+    .spinner {
+      width: 26px; height: 26px;
+      border: 2.5px solid #e2e8f0;
+      border-top-color: #6c63ff;
+      border-radius: 50%;
+      animation: spin 0.65s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .btn-retry {
+      padding: 7px 18px; background: #fff;
+      border: 1.5px solid #e2e8f0; border-radius: 8px;
+      font-size: 0.8rem; color: #4a5568;
+    }
+    .btn-retry:hover { background: #f1f3f5; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────── -->
+<div class="header">
+  <h1>Content Calendar</h1>
+  <div class="nav-group">
+    <!-- View toggle -->
+    <div class="view-toggle">
+      <button class="btn-view active" id="btnMonth">Month</button>
+      <button class="btn-view" id="btnWeek">Week</button>
+    </div>
+    <div class="nav-sep"></div>
+    <!-- Navigation -->
+    <button class="btn-nav" id="prevBtn" aria-label="Previous">&#8592;</button>
+    <span class="month-label" id="monthLabel" title="Click to return to today" role="button" tabindex="0"></span>
+    <button class="btn-nav" id="nextBtn" aria-label="Next">&#8594;</button>
+    <button class="btn-today" id="todayBtn">Today</button>
+  </div>
+</div>
+
+<!-- ── Legend ──────────────────────────────────────────────────── -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#e91e8c"></div>Instagram</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#e53935"></div>YouTube</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9ca3af"></div>Draft</div>
+</div>
+
+<!-- ── Modal ───────────────────────────────────────────────────── -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+
+    <!-- FORM VIEW -->
+    <div id="viewForm">
+      <div class="modal-header">
+        <h2 id="modalTitle">Schedule New Post</h2>
+        <button class="btn-close" id="modalClose" aria-label="Close">&#x2715;</button>
+      </div>
+      <form class="modal-body" id="postForm" novalidate>
+        <div class="field">
+          <label>Video from Drive <span class="label-optional">(optional)</span></label>
+          <div class="drive-zone" id="driveZone">
+            <div id="driveEmpty" class="drive-empty">
+              <svg width="30" height="30" viewBox="0 0 87.3 78" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3L27.5 53H0c0 1.55.4 3.1 1.2 4.5l5.4 9.35z" fill="#0066DA"/>
+                <path d="M43.65 25L29.9 1.2C28.55 2 27.4 3.1 26.6 4.5L1.2 48.5c-.8 1.4-1.2 2.95-1.2 4.5h27.5l16.15-28z" fill="#00AC47"/>
+                <path d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75L86.1 57c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.9 12.6 7.85 13.7z" fill="#EA4335"/>
+                <path d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2L43.65 25z" fill="#00832D"/>
+                <path d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.4 4.5-1.2L59.8 53z" fill="#2684FC"/>
+                <path d="M73.4 26.5l-12.8-22.1c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25l16.15 28H87.2c0-1.55-.4-3.1-1.2-4.5l-12.6-22z" fill="#FFBA00"/>
+              </svg>
+              <p>No video selected</p>
+              <button class="btn-browse" id="btnBrowseDrive" type="button">Browse Drive</button>
+            </div>
+            <div id="drivePreview" class="drive-preview hidden">
+              <img id="driveThumbnail" class="drive-thumb hidden" src="" alt="Thumbnail" />
+              <div id="drivePlaceholderIcon" class="drive-thumb-placeholder">🎬</div>
+              <div class="drive-file-info">
+                <span class="drive-file-name" id="driveFileName"></span>
+                <span class="drive-file-id"   id="driveFileId"></span>
+                <button class="btn-link" id="btnChangeDrive" type="button">Change file</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="fieldTitle">Title <span class="label-req">*</span></label>
+          <input type="text" id="fieldTitle" placeholder="Post title…" required maxlength="100" />
+        </div>
+        <div class="field">
+          <label>Platform <span class="label-req">*</span></label>
+          <div class="platform-group">
+            <label class="platform-pill pill-instagram">
+              <input type="radio" name="platform" value="instagram" checked />
+              <span class="pill-dot"></span>Instagram
+            </label>
+            <label class="platform-pill pill-youtube">
+              <input type="radio" name="platform" value="youtube" />
+              <span class="pill-dot"></span>YouTube
+            </label>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="fieldDate">Date</label>
+            <input type="date" id="fieldDate" required />
+          </div>
+          <div class="field">
+            <label for="fieldTime">Time</label>
+            <input type="time" id="fieldTime" value="09:00" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="fieldDesc">Description</label>
+          <textarea id="fieldDesc" placeholder="Caption or notes…"></textarea>
+        </div>
+      </form>
+      <div class="modal-footer">
+        <div id="saveStatus" class="save-status"></div>
+        <button class="btn-cancel" id="btnCancel" type="button">Cancel</button>
+        <button class="btn-save"   id="btnSave"   type="button">Schedule</button>
+      </div>
+    </div>
+
+    <!-- BROWSER VIEW -->
+    <div id="viewBrowser" class="view-browser hidden">
+      <div class="browser-header">
+        <div class="browser-nav">
+          <button class="btn-nav" id="btnBrowserBack" style="flex-shrink:0">&#8592;</button>
+          <div class="breadcrumb" id="breadcrumb"></div>
+        </div>
+        <button class="btn-close" id="btnBrowserClose">&#x2715;</button>
+      </div>
+      <div class="browser-body" id="browserBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tooltip (shared, positioned by JS) ──────────────────────── -->
+<div class="cal-tooltip" id="calTooltip" role="tooltip" aria-hidden="true"></div>
+
+<!-- ── Calendar (content rebuilt on each render) ───────────────── -->
+<div class="calendar" id="calendar"></div>
+
+<!-- ── Bottom legend ───────────────────────────────────────────── -->
+<div class="legend-footer">
+  <span class="lf-label">Legend</span>
+  <div class="lf-items">
+    <div class="lf-item"><span class="lf-swatch lf-instagram"></span>Instagram</div>
+    <div class="lf-item"><span class="lf-swatch lf-youtube"></span>YouTube</div>
+    <div class="lf-item"><span class="lf-swatch lf-draft"></span>Draft</div>
+    <div class="lf-item"><span class="lf-swatch lf-scheduled"></span>Scheduled</div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+//  CONFIG
+// ─────────────────────────────────────────────────────────────────
+const CONFIG = {
+  googleClientId:  '524810353492-inoghoid5o6anhd72acotl3v46puptjg.apps.googleusercontent.com',
+  supabaseUrl:     'https://yjefqwomufdyrqepsvcy.supabase.co',
+  supabaseAnonKey: '',  // ← paste anon key from Supabase Dashboard → Settings → API
+};
+// Note: serve from http://localhost (e.g. npx serve .) for Google OAuth to work.
+
+// ─────────────────────────────────────────────────────────────────
+//  SUPABASE
+// ─────────────────────────────────────────────────────────────────
+const useDB = Boolean(CONFIG.supabaseAnonKey);
+const db    = useDB ? supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey) : null;
+
+// ─────────────────────────────────────────────────────────────────
+//  DATA  "YYYY-MM-DD" → [{title, platform, time, description, driveFileId, thumbnailUrl}]
+// ─────────────────────────────────────────────────────────────────
+const posts = (() => {
+  const t = new Date(), y = t.getFullYear();
+  const m = String(t.getMonth() + 1).padStart(2, '0');
+  const d = n => `${y}-${m}-${String(n).padStart(2, '0')}`;
+  return {
+    [d(1)]:  [{ title: 'New Year Reel', platform: 'instagram' }, { title: 'Year in Review', platform: 'youtube' }],
+    [d(3)]:  [{ title: 'Behind the Scenes', platform: 'instagram' }, { title: 'Team Intro Draft', platform: 'draft' }],
+    [d(5)]:  [{ title: 'Product Spotlight', platform: 'instagram' }, { title: 'Tutorial: Getting Started', platform: 'youtube' }, { title: 'Client Testimonial', platform: 'instagram' }, { title: 'FAQ Video', platform: 'youtube' }],
+    [d(7)]:  [{ title: 'Weekly Tip #12', platform: 'instagram' }],
+    [d(9)]:  [{ title: 'Case Study Draft', platform: 'draft' }, { title: 'How-To Video', platform: 'youtube' }],
+    [d(12)]: [{ title: 'Industry News Post', platform: 'instagram' }, { title: 'Deep Dive Ep. 4', platform: 'youtube' }, { title: 'Collab Story', platform: 'instagram' }],
+    [d(14)]: [{ title: 'Mid-month Recap', platform: 'instagram' }, { title: 'Draft: Q2 Goals', platform: 'draft' }, { title: 'Live Session Promo', platform: 'youtube' }, { title: 'Infographic Post', platform: 'instagram' }],
+    [d(16)]: [{ title: 'User Story Feature', platform: 'instagram' }],
+    [d(18)]: [{ title: 'Behind the Scenes #2', platform: 'instagram' }, { title: 'Podcast Clip', platform: 'youtube' }],
+    [d(20)]: [{ title: 'Throwback Post', platform: 'instagram' }, { title: 'Draft: Summer Campaign', platform: 'draft' }],
+    [d(22)]: [{ title: 'Product Update', platform: 'youtube' }, { title: 'Story Poll', platform: 'instagram' }],
+    [d(24)]: [{ title: 'Community Spotlight', platform: 'instagram' }, { title: 'Workshop Recap', platform: 'youtube' }, { title: 'Draft: Newsletter', platform: 'draft' }, { title: 'Reel: Day in the Life', platform: 'instagram' }],
+    [d(26)]: [{ title: 'Quote Post', platform: 'instagram' }],
+    [d(28)]: [{ title: 'Month Wrap-up', platform: 'youtube' }, { title: 'Sneak Peek Reel', platform: 'instagram' }],
+  };
+})();
+
+// ─────────────────────────────────────────────────────────────────
+//  HELPERS
+// ─────────────────────────────────────────────────────────────────
+const MONTHS   = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DAY_ABBR = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function isoDate(y, m, d) {
+  return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+
+function escHtml(str) {
+  const el = document.createElement('div');
+  el.appendChild(document.createTextNode(String(str)));
+  return el.innerHTML;
+}
+
+function badgeClass(p) {
+  return p === 'instagram' ? 'badge-instagram' : p === 'youtube' ? 'badge-youtube' : 'badge-draft';
+}
+
+function getWeekStart(date) {
+  const d = new Date(date);
+  d.setDate(d.getDate() - d.getDay());
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function getWeekLabel() {
+  const ws = calState.weekStart;
+  const we = new Date(ws);
+  we.setDate(we.getDate() + 6);
+  const fmt = d => `${MONTHS[d.getMonth()].slice(0,3)} ${d.getDate()}`;
+  if (ws.getMonth() === we.getMonth()) {
+    return `${MONTHS[ws.getMonth()]} ${ws.getDate()}–${we.getDate()}, ${ws.getFullYear()}`;
+  }
+  return `${fmt(ws)} – ${fmt(we)}, ${we.getFullYear()}`;
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  CALENDAR STATE
+// ─────────────────────────────────────────────────────────────────
+const calState = {
+  year:      new Date().getFullYear(),
+  month:     new Date().getMonth(),
+  view:      localStorage.getItem('calview') || 'month',
+  weekStart: getWeekStart(new Date()),
+};
+
+// ─────────────────────────────────────────────────────────────────
+//  RENDER — dispatcher
+// ─────────────────────────────────────────────────────────────────
+function render() {
+  const isWeek = calState.view === 'week';
+
+  document.getElementById('monthLabel').textContent =
+    isWeek ? getWeekLabel() : `${MONTHS[calState.month]} ${calState.year}`;
+
+  document.getElementById('btnMonth').classList.toggle('active', !isWeek);
+  document.getElementById('btnWeek').classList.toggle('active',  isWeek);
+
+  if (isWeek) renderWeek();
+  else         renderMonth();
+}
+
+// ── Month view ────────────────────────────────────────────────────
+function renderMonth() {
+  const { year, month } = calState;
+  const calendar   = document.getElementById('calendar');
+  const todayStr   = isoDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+  const firstDow   = new Date(year, month, 1).getDay();
+  const daysInM    = new Date(year, month+1, 0).getDate();
+  const daysInPrev = new Date(year, month, 0).getDate();
+
+  let html = `
+    <div class="weekdays">
+      ${DAY_ABBR.map(n => `<div class="weekday">${n}</div>`).join('')}
+    </div>
+    <div class="days-grid">`;
+
+  for (let i = 0; i < 35; i++) {
+    let dayNum, cy, cm, outside;
+    if (i < firstDow) {
+      dayNum  = daysInPrev - firstDow + 1 + i;
+      cy = month === 0 ? year - 1 : year;
+      cm = month === 0 ? 11 : month - 1;
+      outside = true;
+    } else if (i >= firstDow + daysInM) {
+      dayNum  = i - firstDow - daysInM + 1;
+      cy = month === 11 ? year + 1 : year;
+      cm = month === 11 ? 0 : month + 1;
+      outside = true;
+    } else {
+      dayNum = i - firstDow + 1; cy = year; cm = month; outside = false;
+    }
+
+    const dateStr = isoDate(cy, cm, dayNum);
+    const classes = ['day-cell', outside && 'outside-month', dateStr === todayStr && 'today']
+      .filter(Boolean).join(' ');
+    const items = posts[dateStr] || [];
+
+    let badgesHtml = '';
+    if (items.length) {
+      badgesHtml = '<div class="item-list">';
+      items.slice(0, 3).forEach(it => {
+        badgesHtml += `<div class="item-badge ${badgeClass(it.platform)}"
+          data-tip-title="${escHtml(it.title)}"
+          data-tip-time="${escHtml(it.time || '')}">
+          <span class="dot"></span>
+          <span class="title">${escHtml(it.title)}</span>
+          ${it.driveFileId ? '<span class="drive-badge"></span>' : ''}
+        </div>`;
+      });
+      if (items.length > 3) badgesHtml += `<div class="more-label">+${items.length - 3} more</div>`;
+      badgesHtml += '</div>';
+    }
+
+    html += `<div class="${classes}" data-date="${dateStr}">
+      <div class="day-number">${dayNum}</div>
+      ${badgesHtml}
+    </div>`;
+  }
+
+  html += '</div>';
+  calendar.innerHTML = html;
+}
+
+// ── Week view ─────────────────────────────────────────────────────
+function renderWeek() {
+  const calendar  = document.getElementById('calendar');
+  const ws        = calState.weekStart;
+  const todayStr  = isoDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+
+  let html = '<div class="week-grid">';
+
+  for (let i = 0; i < 7; i++) {
+    const day     = new Date(ws);
+    day.setDate(ws.getDate() + i);
+    const dateStr = isoDate(day.getFullYear(), day.getMonth(), day.getDate());
+    const isToday = dateStr === todayStr;
+    const dayPosts = posts[dateStr] || [];
+
+    html += `<div class="week-col" data-date="${dateStr}">
+      <div class="week-col-header">
+        <div class="wch-name">${DAY_ABBR[day.getDay()]}</div>
+        <div class="wch-date${isToday ? ' is-today' : ''}">${day.getDate()}</div>
+      </div>
+      <div class="week-col-body">`;
+
+    dayPosts.forEach(post => {
+      const pClass  = post.platform === 'instagram' ? 'wpc-instagram' : post.platform === 'youtube' ? 'wpc-youtube' : 'wpc-draft';
+      const pLabel  = post.platform === 'instagram' ? 'Instagram' : post.platform === 'youtube' ? 'YouTube' : 'Draft';
+      const timeStr = post.time || '';
+
+      html += `<div class="wpc ${pClass}">
+        <div class="wpc-top">
+          <span class="wpc-badge">${pLabel}</span>
+          ${timeStr ? `<span class="wpc-time">${escHtml(timeStr)}</span>` : ''}
+        </div>`;
+
+      if (post.thumbnailUrl) {
+        html += `<img class="wpc-thumb" src="${escHtml(post.thumbnailUrl)}" alt="" loading="lazy" />`;
+      }
+
+      html += `<div class="wpc-title">${escHtml(post.title)}</div>`;
+
+      if (post.description) {
+        html += `<p class="wpc-desc">${escHtml(post.description)}</p>`;
+      }
+
+      html += '</div>'; // .wpc
+    });
+
+    html += `</div></div>`; // .week-col-body .week-col
+  }
+
+  html += '</div>'; // .week-grid
+  calendar.innerHTML = html;
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  CALENDAR CLICK — open modal (delegated on static #calendar)
+// ─────────────────────────────────────────────────────────────────
+document.getElementById('calendar').addEventListener('click', e => {
+  if (calState.view === 'month') {
+    if (e.target.closest('.item-badge') || e.target.closest('.more-label')) return;
+    const cell = e.target.closest('.day-cell');
+    if (!cell || cell.classList.contains('outside-month')) return;
+    openModal(cell.dataset.date);
+  } else {
+    if (e.target.closest('.wpc')) return;
+    const col = e.target.closest('.week-col');
+    if (!col) return;
+    openModal(col.dataset.date);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────
+//  NAVIGATION
+// ─────────────────────────────────────────────────────────────────
+document.getElementById('prevBtn').addEventListener('click', () => {
+  if (calState.view === 'week') {
+    calState.weekStart = new Date(calState.weekStart);
+    calState.weekStart.setDate(calState.weekStart.getDate() - 7);
+  } else {
+    if (calState.month === 0) { calState.month = 11; calState.year--; } else calState.month--;
+  }
+  render();
+});
+
+document.getElementById('nextBtn').addEventListener('click', () => {
+  if (calState.view === 'week') {
+    calState.weekStart = new Date(calState.weekStart);
+    calState.weekStart.setDate(calState.weekStart.getDate() + 7);
+  } else {
+    if (calState.month === 11) { calState.month = 0; calState.year++; } else calState.month++;
+  }
+  render();
+});
+
+document.getElementById('todayBtn').addEventListener('click', () => {
+  const now = new Date();
+  calState.year      = now.getFullYear();
+  calState.month     = now.getMonth();
+  calState.weekStart = getWeekStart(now);
+  render();
+});
+
+// Clicking the month/year label also jumps to today
+const monthLabelEl = document.getElementById('monthLabel');
+function jumpToToday() {
+  const now = new Date();
+  calState.year      = now.getFullYear();
+  calState.month     = now.getMonth();
+  calState.weekStart = getWeekStart(now);
+  render();
+}
+monthLabelEl.addEventListener('click', jumpToToday);
+monthLabelEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jumpToToday(); } });
+
+// ─────────────────────────────────────────────────────────────────
+//  BADGE TOOLTIP  (month view only)
+// ─────────────────────────────────────────────────────────────────
+const calTooltip = document.getElementById('calTooltip');
+
+function showTooltip(badge, e) {
+  const title = badge.dataset.tipTitle || '';
+  const time  = badge.dataset.tipTime  || '';
+  calTooltip.innerHTML =
+    `<strong>${escHtml(title)}</strong>${time ? `<em>&#128336; ${escHtml(time)}</em>` : ''}`;
+  calTooltip.classList.add('visible');
+  positionTooltip(e);
+}
+
+function hideTooltip() {
+  calTooltip.classList.remove('visible');
+}
+
+function positionTooltip(e) {
+  const pad = 14;
+  const tw  = calTooltip.offsetWidth;
+  const th  = calTooltip.offsetHeight;
+  let   x   = e.clientX + pad;
+  let   y   = e.clientY - th / 2;
+  if (x + tw > window.innerWidth  - 8) x = e.clientX - tw - pad;
+  if (y < 8)                           y = 8;
+  if (y + th > window.innerHeight - 8) y = window.innerHeight - th - 8;
+  calTooltip.style.left = x + 'px';
+  calTooltip.style.top  = y + 'px';
+}
+
+document.getElementById('calendar').addEventListener('mouseover', e => {
+  if (calState.view !== 'month') return;
+  const badge = e.target.closest('.item-badge[data-tip-title]');
+  if (badge) showTooltip(badge, e);
+  else       hideTooltip();
+});
+
+document.getElementById('calendar').addEventListener('mousemove', e => {
+  if (calTooltip.classList.contains('visible')) positionTooltip(e);
+});
+
+document.getElementById('calendar').addEventListener('mouseleave', hideTooltip);
+
+// ─────────────────────────────────────────────────────────────────
+//  VIEW TOGGLE
+// ─────────────────────────────────────────────────────────────────
+document.getElementById('btnMonth').addEventListener('click', () => {
+  if (calState.view === 'month') return;
+  // Sync month/year to the week currently displayed
+  calState.year  = calState.weekStart.getFullYear();
+  calState.month = calState.weekStart.getMonth();
+  calState.view  = 'month';
+  localStorage.setItem('calview', 'month');
+  render();
+});
+
+document.getElementById('btnWeek').addEventListener('click', () => {
+  if (calState.view === 'week') return;
+  // Sync week to the 1st of the displayed month
+  calState.weekStart = getWeekStart(new Date(calState.year, calState.month, 1));
+  calState.view  = 'week';
+  localStorage.setItem('calview', 'week');
+  render();
+});
+
+// ─────────────────────────────────────────────────────────────────
+//  MODAL
+// ─────────────────────────────────────────────────────────────────
+const backdrop        = document.getElementById('modalBackdrop');
+const viewForm        = document.getElementById('viewForm');
+const viewBrowser     = document.getElementById('viewBrowser');
+const postForm        = document.getElementById('postForm');
+const fieldDate       = document.getElementById('fieldDate');
+const fieldTime       = document.getElementById('fieldTime');
+const fieldTitle      = document.getElementById('fieldTitle');
+const fieldDesc       = document.getElementById('fieldDesc');
+const driveEmpty      = document.getElementById('driveEmpty');
+const drivePreview    = document.getElementById('drivePreview');
+const driveThumbnail  = document.getElementById('driveThumbnail');
+const drivePlaceholder= document.getElementById('drivePlaceholderIcon');
+const driveFileName   = document.getElementById('driveFileName');
+const driveFileIdEl   = document.getElementById('driveFileId');
+const breadcrumb      = document.getElementById('breadcrumb');
+const browserBody     = document.getElementById('browserBody');
+const saveStatus      = document.getElementById('saveStatus');
+
+function openModal(dateStr) {
+  fieldDate.value  = dateStr;
+  fieldTime.value  = '09:00';
+  fieldTitle.value = '';
+  fieldDesc.value  = '';
+  fieldTitle.setCustomValidity('');
+  postForm.querySelector('input[name="platform"][value="instagram"]').checked = true;
+  clearDriveSelection();
+  showView('form');
+  clearSaveStatus();
+  backdrop.classList.add('open');
+  setTimeout(() => fieldTitle.focus(), 60);
+}
+
+function closeModal() { backdrop.classList.remove('open'); }
+
+function showView(v) {
+  viewForm.classList.toggle('hidden', v !== 'form');
+  viewBrowser.classList.toggle('hidden', v !== 'browser');
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  DRIVE STATE
+// ─────────────────────────────────────────────────────────────────
+let tokenClient       = null;
+let accessToken       = null;
+let selectedDriveFile = null;
+let driveNavStack     = [];
+
+function clearDriveSelection() {
+  selectedDriveFile = null;
+  driveEmpty.classList.remove('hidden');
+  drivePreview.classList.add('hidden');
+  driveThumbnail.src = '';
+}
+
+function showDrivePreview(file) {
+  driveEmpty.classList.add('hidden');
+  drivePreview.classList.remove('hidden');
+  driveFileName.textContent = file.name;
+  driveFileIdEl.textContent = `ID: ${file.id}`;
+  if (file.thumbnailUrl) {
+    driveThumbnail.src = file.thumbnailUrl;
+    driveThumbnail.classList.remove('hidden');
+    drivePlaceholder.classList.add('hidden');
+    driveThumbnail.onerror = () => {
+      driveThumbnail.classList.add('hidden');
+      drivePlaceholder.classList.remove('hidden');
+    };
+  } else {
+    driveThumbnail.classList.add('hidden');
+    drivePlaceholder.classList.remove('hidden');
+  }
+}
+
+function ensureTokenClient() {
+  if (tokenClient) return;
+  if (!window.google?.accounts?.oauth2)
+    throw new Error('Google Identity Services not loaded yet — try again in a moment.');
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CONFIG.googleClientId,
+    scope: 'https://www.googleapis.com/auth/drive.readonly',
+    callback: res => {
+      if (res.error) { showBrowserState('error', 'Sign-in failed: ' + res.error); return; }
+      accessToken = res.access_token;
+      startBrowse();
+    },
+  });
+}
+
+function requestDriveAccess() {
+  try { ensureTokenClient(); } catch (e) { alert(e.message); return; }
+  if (accessToken) startBrowse();
+  else {
+    showView('browser');
+    showBrowserState('loading', 'Signing in to Google…');
+    tokenClient.requestAccessToken({ prompt: '' });
+  }
+}
+
+function startBrowse() {
+  driveNavStack = [{ id: 'root', name: 'My Drive' }];
+  showView('browser');
+  loadFolder();
+}
+
+async function loadFolder() {
+  const current = driveNavStack[driveNavStack.length - 1];
+  renderBreadcrumb();
+  showBrowserState('loading', 'Loading…');
+  try {
+    const files = await fetchDriveFiles(current.id);
+    renderFileList(files);
+  } catch (err) {
+    if (err.status === 401) accessToken = null;
+    showBrowserState('error', err.message);
+  }
+}
+
+async function fetchDriveFiles(folderId) {
+  const mimes = ['video/mp4','video/quicktime','video/x-m4v','video/mpeg','video/webm'];
+  const mimeQ = ["mimeType = 'application/vnd.google-apps.folder'",
+                 ...mimes.map(m => `mimeType = '${m}'`)].join(' or ');
+  const q      = encodeURIComponent(`'${folderId}' in parents and trashed = false and (${mimeQ})`);
+  const fields = encodeURIComponent('files(id,name,mimeType,thumbnailLink,size)');
+  const res    = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&orderBy=folder,name&pageSize=100`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok) { const e = new Error(`Drive API error (${res.status})`); e.status = res.status; throw e; }
+  return (await res.json()).files || [];
+}
+
+function renderBreadcrumb() {
+  breadcrumb.innerHTML = '';
+  driveNavStack.forEach((item, i) => {
+    if (i > 0) { const sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.textContent = '›'; breadcrumb.appendChild(sep); }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'crumb' + (i === driveNavStack.length - 1 ? ' active' : '');
+    btn.textContent = item.name;
+    if (i < driveNavStack.length - 1) btn.addEventListener('click', () => { driveNavStack = driveNavStack.slice(0, i+1); loadFolder(); });
+    breadcrumb.appendChild(btn);
+  });
+}
+
+function renderFileList(files) {
+  if (!files.length) { showBrowserState('empty', 'No video files found in this folder.'); return; }
+  browserBody.innerHTML = '';
+  files.forEach(file => {
+    const isFolder = file.mimeType === 'application/vnd.google-apps.folder';
+    const row = document.createElement('div');
+    row.className = 'browser-item';
+    if (isFolder) {
+      row.innerHTML = `<span class="bi-icon">📁</span><span class="bi-name">${escHtml(file.name)}</span><span class="bi-chevron">›</span>`;
+      row.addEventListener('click', () => { driveNavStack.push({ id: file.id, name: file.name }); loadFolder(); });
+    } else {
+      const thumb = file.thumbnailLink ? file.thumbnailLink.replace(/=s\d+$/, '=s80') : null;
+      const ext   = (file.name.match(/\.(\w{2,4})$/) || [])[1]?.toUpperCase() || 'VIDEO';
+      row.innerHTML = `${thumb ? `<img class="bi-thumb" src="${thumb}" alt="" loading="lazy" />` : '<span class="bi-icon">🎬</span>'}
+        <span class="bi-name">${escHtml(file.name)}</span>
+        <span class="bi-meta">${ext}</span>
+        <span class="bi-select">Select</span>`;
+      row.addEventListener('click', () => pickFile(file));
+    }
+    browserBody.appendChild(row);
+  });
+}
+
+function showBrowserState(type, msg) {
+  const icon  = type === 'loading' ? '<div class="spinner"></div>' : type === 'empty' ? '📂' : '⚠️';
+  const retry = type === 'error' ? `<button class="btn-retry" type="button" onclick="loadFolder()">Retry</button>` : '';
+  browserBody.innerHTML = `<div class="browser-state${type === 'error' ? ' error-state' : ''}">${icon}<p>${escHtml(msg)}</p>${retry}</div>`;
+}
+
+function pickFile(file) {
+  const thumbUrl = file.thumbnailLink ? file.thumbnailLink.replace(/=s\d+$/, '=s400') : null;
+  selectedDriveFile = { id: file.id, name: file.name, thumbnailUrl: thumbUrl };
+  fieldTitle.value = file.name.replace(/\.(mp4|mov|m4v|mpeg|webm)$/i, '').replace(/[-_]+/g, ' ').trim();
+  fieldTitle.setCustomValidity('');
+  showDrivePreview(selectedDriveFile);
+  showView('form');
+}
+
+document.getElementById('btnBrowserBack').addEventListener('click', () => {
+  if (driveNavStack.length > 1) { driveNavStack.pop(); loadFolder(); } else showView('form');
+});
+document.getElementById('btnBrowserClose').addEventListener('click', () => showView('form'));
+document.getElementById('btnBrowseDrive').addEventListener('click', requestDriveAccess);
+document.getElementById('btnChangeDrive').addEventListener('click', requestDriveAccess);
+
+// ─────────────────────────────────────────────────────────────────
+//  SAVE POST
+// ─────────────────────────────────────────────────────────────────
+async function savePost() {
+  const title = fieldTitle.value.trim();
+  if (!title) { fieldTitle.setCustomValidity('Please enter a title.'); fieldTitle.reportValidity(); fieldTitle.focus(); return; }
+  fieldTitle.setCustomValidity('');
+
+  const platform    = postForm.querySelector('input[name="platform"]:checked').value;
+  const dateVal     = fieldDate.value;
+  const timeVal     = fieldTime.value;
+  const description = fieldDesc.value.trim() || null;
+  const driveFileId = selectedDriveFile?.id || null;
+  const thumbUrl    = selectedDriveFile?.thumbnailUrl || null;
+
+  setSaving(true);
+  if (useDB) {
+    const { error } = await db.from('scheduled_posts').insert({
+      scheduled_date: dateVal, scheduled_time: timeVal,
+      platform, title, description,
+      drive_file_id: driveFileId, thumbnail_url: thumbUrl,
+    });
+    if (error) { setSaving(false); setStatus('error', '⚠️ ' + error.message); return; }
+  }
+
+  if (!posts[dateVal]) posts[dateVal] = [];
+  posts[dateVal].push({ title, platform, time: timeVal, description, driveFileId, thumbnailUrl: thumbUrl });
+  setSaving(false);
+  closeModal();
+  render();
+}
+
+function setSaving(on) {
+  const btn = document.getElementById('btnSave');
+  btn.disabled = on;
+  btn.textContent = on ? 'Saving…' : 'Schedule';
+}
+function setStatus(type, msg) { saveStatus.className = `save-status ${type}`; saveStatus.textContent = msg; }
+function clearSaveStatus()    { saveStatus.className = 'save-status'; saveStatus.textContent = ''; }
+
+document.getElementById('modalClose').addEventListener('click', closeModal);
+document.getElementById('btnCancel').addEventListener('click', closeModal);
+document.getElementById('btnSave').addEventListener('click', savePost);
+backdrop.addEventListener('click', e => { if (e.target === backdrop) closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !backdrop.classList.contains('open')) return;
+  if (!viewBrowser.classList.contains('hidden')) showView('form'); else closeModal();
+});
+fieldTitle.addEventListener('keydown', e => { if (e.key === 'Enter') savePost(); });
+
+// ─────────────────────────────────────────────────────────────────
+//  LOAD FROM SUPABASE
+// ─────────────────────────────────────────────────────────────────
+async function loadFromDB() {
+  if (!useDB) return;
+  const { data, error } = await db.from('scheduled_posts').select('*').order('scheduled_date');
+  if (error || !data) return;
+  data.forEach(row => {
+    const key = row.scheduled_date;
+    if (!posts[key]) posts[key] = [];
+    const dup = posts[key].some(p => p.title === row.title && p.time === row.scheduled_time);
+    if (!dup) posts[key].push({ title: row.title, platform: row.platform, time: row.scheduled_time,
+      description: row.description, driveFileId: row.drive_file_id, thumbnailUrl: row.thumbnail_url });
+  });
+  render();
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  INIT
+// ─────────────────────────────────────────────────────────────────
+render();
+loadFromDB();
+</script>
+</body>
+</html>
