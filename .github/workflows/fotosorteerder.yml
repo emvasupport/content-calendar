@@ -1,0 +1,34 @@
+name: Fotosorteerder bouwen
+
+on:
+  push:
+    paths:
+      - "fotosorteerder/**"
+      - ".github/workflows/fotosorteerder.yml"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: fotosorteerder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pakketten installeren
+        run: pip install -r requirements.txt pyinstaller
+      - name: Plaatsnamenlijst maken
+        shell: bash
+        run: |
+          pip download geonamescache==3.0.2 --no-deps -d gc
+          python -m zipfile -e gc/*.whl gc/uit
+          python maak_plaatsen.py gc/uit/geonamescache/data/cities1000.json
+      - name: Programma bouwen
+        run: pyinstaller --noconfirm --onefile --windowed --name Fotosorteerder --add-data "plaatsen.csv;." --collect-all pillow_heif fotosorteerder.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fotosorteerder-Windows
+          path: fotosorteerder/dist/Fotosorteerder.exe
