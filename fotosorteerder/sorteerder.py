@@ -577,6 +577,19 @@ td.n{{text-align:right;font-variant-numeric:tabular-nums}}h1{{font-size:24px}}h2
             f.write("\n".join(html))
         return pad
 
+    def samenvatting(self):
+        tel = Counter(b.soort for b in self.bestanden)
+        return {
+            "fotos": tel["foto"] + tel["livephoto"],
+            "videos": tel["video"],
+            "screenshots": tel["screenshot"] + tel["whatsapp"],
+            "dubbel": len(self.dubbel),
+            "al_gedaan": self.al_gedaan,
+            "zonder_datum": sum(1 for b in self.bestanden if b.doel == "Zonder datum"),
+            "fouten": len(self.fouten),
+            "uitjes": sorted(self.uitjes),
+        }
+
     def draai(self, proef=False):
         self.scan()
         if self.stop():
